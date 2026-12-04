@@ -45,7 +45,7 @@ $btn-font-weight: 600;
 #__layout > div {
   color: var(--text-color);
   background-color: var(--bg-color);
-  background-image: url(.~/assets/background-circles.svg);
+  background-image: url(../background-circles.svg);
   min-height: 100vh;
   display: grid;
   grid-template-rows: [row1-start] var(--navbar-height) 1fr auto;

@@ -1,136 +1,136 @@
-<!-- eslint-disable no-console -->
-<script>
-import Vue from 'vue'
+<script setup>
+import axios from 'axios'
+import { computed, reactive, ref } from 'vue'
 
-export default Vue.extend({
-  name: 'SignInPage',
-  middleware: 'sign-on',
-  asyncData: async ({ $axios, $cookiz, query, redirect }) => {
-    const { redirectUrl, applicationId, once, applicationName, errorMessage } =
-      query
+useHead({ title: 'Sign In · ' })
+const route = useRoute()
+const { baseUrl } = useRuntimeConfig().public
+const cookies = useSsoCookies()
+const loading = useLoadingIndicator()
+const sign = reactive({ username: '', password: '' })
+const signMessage = ref('')
+const submitted = ref(false)
 
-    const ssoToken = $cookiz.get('sso.auth')
-    if (redirectUrl && applicationId && once && applicationName && ssoToken)
-      redirect(`${redirectUrl}#token=${ssoToken}&once=${once}`)
-
-    if (process.server) {
-      if (applicationName || errorMessage) return
-      if (!redirectUrl || !applicationId || !once) {
-        return redirect('/sign-in', {
-          errorStatus: 404,
-          errorMessage: 'Page not found',
-        })
+const { data: context } = await useAsyncData(
+  () =>
+    JSON.stringify([
+      'sso-app',
+      route.query.redirectUrl,
+      route.query.applicationId,
+      route.query.once,
+      route.query.errorStatus,
+    ]),
+  async () => {
+    const { redirectUrl, applicationId, once, errorStatus, errorMessage } =
+      route.query
+    if (errorStatus)
+      return {
+        error:
+          typeof errorMessage === 'string' ? errorMessage : 'Page not found',
       }
-      try {
-        const { data } = await $axios.get(`/sso/`, {
-          params: { redirectUrl },
-          headers: { 'Application-ID': applicationId, 'Once-Key': once },
-        })
-        return redirect('/sign-in', Object.assign(query, data))
-      } catch (ex) {
-        if (ex.response) {
-          const { method, path, headers } = ex.request._options
-          console.error('ex.req::', { method, path, headers })
+    if (
+      ![redirectUrl, applicationId, once].every(
+        (value) => typeof value === 'string' && value,
+      )
+    ) {
+      return { error: 'Page not found' }
+    }
+    let destination
+    try {
+      destination = new URL(redirectUrl)
+    } catch {
+      return { error: 'Page not found' }
+    }
+    if (
+      !['http:', 'https:'].includes(destination.protocol) ||
+      destination.username ||
+      destination.password
+    ) {
+      return { error: 'Page not found' }
+    }
 
-          return redirect('/sign-in', {
-            errorStatus: ex.response.status,
-            errorMessage: ex.response.data.error,
-          })
-        } else if (ex.request) {
-          const { method, path, headers } = ex.request._options
-          console.error('ex.req::', { method, path, headers })
-        } else {
-          console.error('ex.unknow::', ex)
-        }
-        return redirect('/sign-in', {
-          errorStatus: 400,
-          errorMessage: 'Server is busy or something is wrong.',
-        })
+    try {
+      const { data } = await axios.get('/sso/', {
+        baseURL: baseUrl,
+        params: { redirectUrl },
+        headers: { 'Application-ID': applicationId, 'Once-Key': once },
+        timeout: 6400,
+      })
+      if (typeof data?.applicationName !== 'string' || !data.applicationName)
+        return { error: 'Page not found' }
+      return {
+        redirectUrl: destination.href,
+        applicationId,
+        once,
+        applicationName: data.applicationName,
+      }
+    } catch (error) {
+      const message = error.response?.data?.error
+      return {
+        error:
+          typeof message === 'string'
+            ? message
+            : 'Server is busy or something is wrong.',
       }
     }
   },
-  data: () => ({
-    retry: 0,
-    sign: {
-      username: '',
-      password: '',
-    },
-    signMessage: '',
-    submitted: false,
-  }),
-  head: {
-    title: 'Sign In · ',
-  },
-  computed: {
-    IsError() {
-      return !!this.$route.query.errorStatus
-    },
-  },
-  mounted() {
-    // console.log('mounted', this.$route.query)
-    // const { applicationName } = this.$route.query
-    // this.sign.username = localStorage.getItem(`sign.${applicationName}.username`) || ''
-  },
-  methods: {
-    async onLogin() {
-      if (!this.sign.username) {
-        this.signMessage = 'Username is empty.'
-        return
-      }
-      if (!this.sign.password) {
-        this.signMessage = 'Password is empty.'
-        return
-      }
+)
 
-      try {
-        this.$nuxt.$loading.start()
-        this.submitted = true
-        this.signMessage = ''
-        this.$axios.defaults.timeout = 6400
-        const { data } = await this.$axios.post('/v1/auth/sign-in', null, {
-          headers: {
-            Authorization: `Basic ${Buffer.from(
-              `${this.sign.username}:${this.sign.password}`
-            ).toString('base64')}`,
-          },
-        })
-        const { redirectUrl, applicationName, applicationId, once } =
-          this.$route.query
-        this.$cookiz.set('sso.auth', data.token)
-        this.$cookiz.set('sso.app', applicationName)
-        this.$cookiz.set('sso.id', applicationId)
-        // localStorage.setItem(`sign.${applicationName}.username`, this.sign.username)
+const IsError = computed(() => Boolean(context.value?.error))
 
-        // location.href = `${redirectUrl}#token=${data.token}&once=${once}`
-        this.$router.go(`${redirectUrl}#token=${data.token}&once=${once}`)
-      } catch (ex) {
-        if (ex.response) {
-          this.signMessage = `${ex.response.data.error} (${ex.response.status})`
-          return redirect('/sign-in', {
-            errorStatus: ex.response.status,
-            errorMessage: ex.response.data.error,
-          })
-        } else if (ex.request) {
-          this.signMessage = `Server endpoint is offline. (404)`
-          console.error('ex.req::', ex.request)
-        } else {
-          this.signMessage = `${ex.message} (400)`
-          console.error('ex.unknow::', ex)
-        }
-        this.submitted = false
-        this.retry++
-      } finally {
-        this.$nuxt.$loading.finish()
-      }
-    },
-  },
-})
+function redirectToApp(client, token) {
+  const url = new URL(client.redirectUrl)
+  url.hash = new URLSearchParams({ token, once: client.once }).toString()
+  return navigateTo(url.href, { external: true })
+}
+
+if (cookies.token.value && context.value && !context.value.error) {
+  await redirectToApp(context.value, cookies.token.value)
+}
+
+async function onLogin() {
+  const client = context.value
+  if (!client || client.error || submitted.value) return
+  if (!sign.username || !sign.password) {
+    signMessage.value = sign.username
+      ? 'Password is empty.'
+      : 'Username is empty.'
+    return
+  }
+
+  loading.start()
+  submitted.value = true
+  signMessage.value = ''
+  try {
+    const bytes = new TextEncoder().encode(sign.username + ':' + sign.password)
+    const basic = btoa(String.fromCharCode(...bytes))
+    const { data } = await axios.post('/v1/auth/sign-in', null, {
+      baseURL: baseUrl,
+      headers: { Authorization: 'Basic ' + basic },
+      timeout: 6400,
+    })
+    if (typeof data?.token !== 'string' || !data.token)
+      throw new Error('Server did not return a token.')
+    cookies.name.value = client.applicationName
+    cookies.id.value = client.applicationId
+    cookies.token.value = data.token
+    await redirectToApp(client, data.token)
+  } catch (error) {
+    const message = error.response?.data?.error
+    signMessage.value = message
+      ? message + ' (' + error.response.status + ')'
+      : error.message
+  } finally {
+    submitted.value = false
+    loading.finish()
+  }
+}
 </script>
 
 <template>
   <div class="signin h-100">
     <div v-if="IsError" class="h-100 w-100">
-      <Ghost :title="$route.query.errorMessage" />
+      <Ghost :title="context?.error" />
     </div>
     <div v-else class="d-flex">
       <div class="d-none d-lg-flex col-lg-12 col-xl-16 justify-content-end">
@@ -143,7 +143,7 @@ export default Vue.extend({
               <h2>Sign-In</h2>
               <small
                 >Please sign-in with
-                <strong>{{ $route.query.applicationName }}</strong> to proceed.
+                <strong>{{ context?.applicationName }}</strong> to proceed.
               </small>
               <form v-tabindex class="mt-2" @submit.prevent="onLogin">
                 <div class="form-group">
@@ -179,7 +179,7 @@ export default Vue.extend({
                 >
                   <fa
                     :icon="`fa-solid ${
-                      submitted ? 'fa-sync' : 'fa-arrow-right-to-bracket'
+                      submitted ? 'fa-arrows-rotate' : 'fa-right-to-bracket'
                     }`"
                     class="mr-2"
                     :class="{ 'fa-spin': submitted }"
@@ -189,8 +189,8 @@ export default Vue.extend({
                       submitted
                         ? 'Please wait...'
                         : retry > 0
-                        ? 'Retry again, Sign In'
-                        : 'Sign In'
+                          ? 'Retry again, Sign In'
+                          : 'Sign In'
                     "
                   ></span>
                 </button>
@@ -199,7 +199,7 @@ export default Vue.extend({
                 <div class="col-36 pt-3">
                   <a href="/forgot-password">
                     <fa
-                      icon="fa-solid fa-arrow-up-right-from-square"
+                      icon="fa-solid fa-up-right-from-square"
                       style="font-size: 0.65rem"
                     />
                     Forgot your password ?

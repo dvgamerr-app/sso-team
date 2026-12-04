@@ -1,5 +1,3 @@
-import Vue from 'vue'
-
 function elemKeydown($elem, settings, event) {
   const isTab = event.which === 9
   const isRevTab = isTab && event.shiftKey
@@ -43,29 +41,26 @@ function elementFind(el, tagname) {
   }
 }
 
-Vue.directive('focus', {
-  bind: (el) => el.focus(),
-})
-
-Vue.directive('tabindex', {
-  bind(el, binding) {
-    el.$elem = []
-    const settings = { enterKey: !!binding.modifiers.enter } // v-if="!activate || !enabled"
-    elementFind(el, 'input')
-    elementFind(el, 'button')
-    el.$elem.sort((a, b) => (a.tabIndex > b.tabIndex ? 1 : -1))
-
-    for (const element of el.$elem) {
-      element.addEventListener('keydown', (e) =>
-        elemKeydown.bind(this, el.$elem, settings, e).apply()
-      )
-    }
-  },
-  unbind(el) {
-    for (const element of el.$elem) {
-      element.removeEventListener('keydown', (e) =>
-        elemKeydown.bind(this, el.$elem, {}, e).apply()
-      )
-    }
-  },
+export default defineNuxtPlugin(({ vueApp }) => {
+  const listeners = new WeakMap()
+  vueApp.directive('focus', { mounted: (el) => el.focus() })
+  vueApp.directive('tabindex', {
+    mounted(el, binding) {
+      el.$elem = []
+      const settings = { enterKey: !!binding.modifiers.enter }
+      elementFind(el, 'input')
+      elementFind(el, 'button')
+      el.$elem.sort((a, b) => a.tabIndex - b.tabIndex)
+      const onKeyDown = (event) => elemKeydown(el.$elem, settings, event)
+      for (const element of el.$elem)
+        element.addEventListener('keydown', onKeyDown)
+      listeners.set(el, onKeyDown)
+    },
+    beforeUnmount(el) {
+      const onKeyDown = listeners.get(el)
+      for (const element of el.$elem)
+        element.removeEventListener('keydown', onKeyDown)
+      listeners.delete(el)
+    },
+  })
 })

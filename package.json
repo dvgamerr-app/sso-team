@@ -5,45 +5,34 @@
   "scripts": {
     "dev": "nuxt dev",
     "build": "nuxt build",
-    "start": "nuxt start",
+    "start": "node .output/server/index.mjs",
     "generate": "nuxt generate",
-    "lint:js": "eslint --ext \".js,.ts,.vue\" --ignore-path .gitignore .",
-    "lint:prettier": "prettier --check .",
+    "lint:js": "eslint pages components layouts composables plugins error.vue app.vue",
+    "lint:prettier": "prettier --check pages components layouts composables plugins error.vue app.vue nuxt.config.js",
     "lint": "yarn lint:js && yarn lint:prettier",
-    "lintfix": "prettier --write --list-different . && yarn lint:js --fix"
+    "lintfix": "prettier --write pages components layouts composables plugins error.vue app.vue nuxt.config.js && yarn lint:js --fix"
   },
   "dependencies": {
-    "@fortawesome/fontawesome-svg-core": "^6.1.1",
-    "@fortawesome/free-regular-svg-icons": "^6.2.1",
-    "@fortawesome/free-solid-svg-icons": "^6.2.1",
-    "@fortawesome/vue-fontawesome": "^2.0.9",
-    "@nuxtjs/axios": "^5.13.6",
-    "bcryptjs": "^2.4.3",
-    "bootstrap": "^4.6.1",
-    "bootstrap-vue": "^2.23.1",
-    "cookie-universal-nuxt": "^2.2.2",
-    "core-js": "^3.27.1",
-    "nuxt": "^2.15.8",
-    "vue": "^2.7.14",
-    "vue-notification": "^1.3.20",
-    "vue-server-renderer": "^2.7.14",
-    "vue-template-compiler": "^2.7.14"
+    "@fortawesome/fontawesome-svg-core": "^7.3.1",
+    "@fortawesome/free-solid-svg-icons": "^7.3.1",
+    "@fortawesome/vue-fontawesome": "^3.3.3",
+    "axios": "^1.22.0",
+    "bootstrap": "^4.6.2",
+    "nuxt": "^4.7.1",
+    "vue": "^3.5.47",
+    "vue-router": "^5.0.0"
   },
   "devDependencies": {
-    "@babel/eslint-parser": "^7.19.1",
-    "@nuxt/types": "^2.15.8",
-    "@nuxt/typescript-build": "^2.1.0",
-    "@nuxtjs/eslint-config-typescript": "^8.0.0",
-    "@nuxtjs/eslint-module": "^3.0.2",
-    "@nuxtjs/google-fonts": "^3.0.0-1",
-    "eslint": "^8.31.0",
-    "eslint-config-prettier": "^8.3.0",
-    "eslint-plugin-nuxt": "4.0.0",
-    "eslint-plugin-vue": "9.4.0",
-    "prettier": "^2.8.1",
-    "sass": "^1.57.1",
-    "sass-loader": "10.3.1",
-    "scss": "^0.2.4",
-    "webpack": "^5.77.0"
+    "prettier": "^3.9.6",
+    "sass": "^1.108.2",
+    "eslint": "^10.8.1",
+    "@eslint/js": "^10.0.1",
+    "eslint-plugin-vue": "^10.13.0",
+    "vue-eslint-parser": "^10.4.2",
+    "globals": "^17.15.0"
+  },
+  "resolutions": {
+    "**/@mapbox/node-pre-gyp/tar": "^8.1.2",
+    "**/readdir-glob/minimatch": "^11.0.10"
   }
 }

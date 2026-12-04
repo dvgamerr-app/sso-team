@@ -13,10 +13,14 @@ Single Sign On for TEAM Touno.io
 # install dependencies
 $ yarn
 
-# serve with hot reload at localhost:3000
+# serve with hot reload at localhost:8080
 $ yarn dev
 
 # build for production and launch server
 $ yarn build
 $ yarn start
 ```
+
+Use Node 24.15 or newer on the 24.x LTS line. Runtime overrides use
+`NUXT_PUBLIC_BASE_URL`, `NUXT_PUBLIC_SSO_URL`, `NUXT_PUBLIC_SSO_REDIRECT_URL`
+and `NUXT_PUBLIC_SSO_APP_ID`. The container listens on port 8080.

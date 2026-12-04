@@ -1,9 +1,9 @@
 <script>
-import Vue from 'vue'
+import { defineComponent } from 'vue'
 import MainNavbar from '~/components/main-navbar.vue'
 import MainFooter from '~/components/main-footer.vue'
 
-export default Vue.extend({
+export default defineComponent({
   name: 'DefaultLayout',
   components: { MainNavbar, MainFooter },
 })
@@ -12,13 +12,8 @@ export default Vue.extend({
 <template>
   <div>
     <MainNavbar />
-    <notifications
-      position="top center"
-      group="exception"
-      style="margin-top: 4em"
-    />
     <div class="container main-container">
-      <Nuxt />
+      <slot />
     </div>
     <MainFooter />
   </div>

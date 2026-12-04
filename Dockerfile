@@ -1,9 +1,9 @@
-FROM node:lts-alpine
+FROM node:24-alpine
 
 WORKDIR /app
-COPY . .
+COPY .output ./
 
-ENV HOST 0.0.0.0
+ENV NITRO_HOST=0.0.0.0 NITRO_PORT=8080
 EXPOSE 8080
 
-CMD [ "yarn", "start" ]
+CMD ["node", "server/index.mjs"]

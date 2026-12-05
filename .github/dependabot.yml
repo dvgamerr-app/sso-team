@@ -18,6 +18,8 @@ updates:
   # Fetch and update latest `github-actions` pkgs
   - package-ecosystem: github-actions
     directory: '/'
+    cooldown:
+      default-days: 7
     schedule:
       interval: monthly
       time: '00:00'

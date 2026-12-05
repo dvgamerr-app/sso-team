@@ -1,96 +1,104 @@
-name: Build & deploy next version
+name: Build and deploy
 
 on:
   push:
     branches: [main]
-    tags:
-      - v*
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: sso-image-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  buildx:
-    runs-on: ${{ matrix.os }}
-
-    strategy:
-      matrix:
-        os: [ubuntu-24.04]
-        node: [24]
-
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     env:
-      IMAGE_FILE: Dockerfile
       IMAGE_NAME: sso-team
-      KUBE_CONTAINER: deploy/sso-team
-      KUBE_NAMESPACE: web-api
-      PLATFORMS: linux/amd64,linux/arm64/v8
-
       BASE_URL: https://www.touno.io
       SSO_BASE_URL: https://sso.touno.io
-      SSO_EXAMPLE_ID: ${{ secrets.SSO_EXAMPLE_ID }}
-      SSO_EXAMPLE_REDIRECT: https://sso.touno.io/example
+      SSO_APP_ID: ${{ github.event_name == 'push' && secrets.SSO_EXAMPLE_ID || '' }}
+      SSO_APP_REDIRECT: https://sso.touno.io/example
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - name: Checkout repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
-
-      - name: Setup node env 🏗
+      - name: Set up Node.js
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
         with:
-          node-version: ${{ matrix.node }}
-          check-latest: true
+          node-version: 24
           package-manager-cache: false
-
-      - name: Install dependencies 👨🏻‍💻
+      - name: Install locked dependencies
         run: yarn install --frozen-lockfile
-
-      - name: Run linter 👀
+      - name: Build the application
         run: yarn build
-
-      - name: Prepare 🔰
+      - name: Prepare image metadata
         id: prepare
         run: |
-          echo "kube_container=$KUBE_CONTAINER" >> "$GITHUB_OUTPUT"
-          version=$GITHUB_REF_NAME
-          if [ "$version" = main ]; then version=latest; fi
-          echo "kube_namespace=$KUBE_NAMESPACE" >> "$GITHUB_OUTPUT"
-          echo "docker_image=$GITHUB_ACTOR/$IMAGE_NAME" >> "$GITHUB_OUTPUT"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "buildx_args=--platform $PLATFORMS --build-arg VERSION=$version --build-arg BUILD_DATE=$(date -u +'%Y-%m-%dT%H:%M:%SZ') --tag $GITHUB_ACTOR/$IMAGE_NAME:$version --file $IMAGE_FILE ." >> "$GITHUB_OUTPUT"
-
-      - name: Set up Docker Buildx 📐
-        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f
-
-      - name: Docker Buildx ⚙️
-        run: docker buildx build --output "type=image,push=false" ${{ steps.prepare.outputs.buildx_args }}
-
-      - name: Login to DockerHub
-        if: success() && github.event_name != 'pull_request'
-        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9
+          owner="$GITHUB_ACTOR"
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then owner="$GITHUB_REPOSITORY_OWNER"; fi
+          owner=$(printf '%s' "$owner" | tr '[:upper:]' '[:lower:]')
+          version="${GITHUB_REF##*/}"
+          [ "$version" != main ] || version=latest
+          printf 'image=%s/%s:%s\n' "$owner" "$IMAGE_NAME" "$version" >> "$GITHUB_OUTPUT"
+      - name: Check registry configuration
+        id: registry
+        if: github.event_name == 'push'
+        env:
+          DOCKER_TOKEN: ${{ secrets.DOCKER_TOKEN }}
+        run: |
+          if [ -n "$DOCKER_TOKEN" ]; then
+            echo 'enabled=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'enabled=false' >> "$GITHUB_OUTPUT"
+            echo 'Registry publishing is not configured; validating the image only.'
+          fi
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
+      - name: Log into Docker Hub
+        if: github.event_name == 'push' && steps.registry.outputs.enabled == 'true'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550
         with:
           username: ${{ github.actor }}
           password: ${{ secrets.DOCKER_TOKEN }}
-
-      - name: Docker Push 📌
-        if: success() && github.event_name != 'pull_request'
-        run: docker buildx build --output "type=image,push=true" ${{ steps.prepare.outputs.buildx_args }}
-
-      - name: Inspect 🔍
-        if: success() && github.event_name != 'pull_request'
-        run: docker buildx imagetools inspect ${{ steps.prepare.outputs.docker_image }}:${{ steps.prepare.outputs.version }}
-
-      - name: Trigger deploy 🚀
-        if: success() && github.event_name != 'pull_request' && !contains(github.ref, 'main')
-        uses: ladislas14/kubernetes-action@45766fac83eb4ff37edf2e534399dc5043c89f61
+      - name: Build runtime images
+        id: image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc
+        with:
+          context: .
+          file: Dockerfile
+          platforms: linux/amd64,linux/arm64/v8
+          push: ${{ github.event_name == 'push' && steps.registry.outputs.enabled == 'true' }}
+          no-cache: true
+          tags: ${{ steps.prepare.outputs.image }}
+      - name: Set up the existing cluster client
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && steps.registry.outputs.enabled == 'true'
+        uses: azure/setup-kubectl@776406bce94f63e41d621b960d78ee25c8b76ede
+        with:
+          version: v1.14.6
+      - name: Configure deployment authentication
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && steps.registry.outputs.enabled == 'true'
         env:
           KUBE_CONFIG_DATA: ${{ secrets.KUBE_CONFIG_DATA }}
-        with:
-          args: set image ${{ steps.prepare.outputs.kube_container }} touno-app=${{ steps.prepare.outputs.docker_image }}:${{ steps.prepare.outputs.version }} -n ${{ steps.prepare.outputs.kube_namespace }}
-
-      - name: Status deployment 🔍
-        if: success() && github.event_name != 'pull_request' && !contains(github.ref, 'main')
-        uses: ladislas14/kubernetes-action@45766fac83eb4ff37edf2e534399dc5043c89f61
+        run: |
+          test -n "$KUBE_CONFIG_DATA"
+          umask 077
+          printf '%s' "$KUBE_CONFIG_DATA" | base64 --decode > "$RUNNER_TEMP/sso-kubeconfig"
+          printf 'KUBECONFIG=%s\n' "$RUNNER_TEMP/sso-kubeconfig" >> "$GITHUB_ENV"
+      - name: Deploy the published image
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && steps.registry.outputs.enabled == 'true'
         env:
-          KUBE_CONFIG_DATA: ${{ secrets.KUBE_CONFIG_DATA }}
-        with:
-          args: rollout status ${{ steps.prepare.outputs.kube_container }} -n ${{ steps.prepare.outputs.kube_namespace }}
+          IMAGE_REF: ${{ steps.prepare.outputs.image }}
+        run: |
+          kubectl set image deploy/sso-team "touno-app=$IMAGE_REF" --namespace web-api --request-timeout=30s
+          kubectl rollout status deploy/sso-team --namespace web-api --timeout=120s
+      - name: Remove temporary deployment credentials
+        if: always()
+        run: rm -f "$RUNNER_TEMP/sso-kubeconfig"

@@ -36,3 +36,14 @@ name = "prettier"
 [[plugin]]
 name = "ripgrep"
 mode = "comment"
+
+# Nuxt 4.7.1 is patched; OSV incorrectly leaves the separate Nuxt 3 ranges open-ended.
+# GitHub's fixed Nuxt 4 versions: 4.6.2 / 4.6.4; reassess if the ^4.7.1 floor changes.
+# https://github.com/advisories/GHSA-vjh5-4x84-xrqp
+# https://github.com/advisories/GHSA-f3x9-2chm-73c8
+# https://github.com/advisories/GHSA-96x6-fvhx-49hg
+# https://github.com/advisories/GHSA-hf59-9xwc-2g4p
+[[ignore]]
+file_patterns = ["yarn.lock"]
+plugins = ["osv-scanner"]
+rules = ["CVE-2026-114132", "CVE-2026-128071", "CVE-2026-128075", "CVE-2026-128076"]
